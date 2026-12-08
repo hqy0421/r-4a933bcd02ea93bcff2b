@@ -1,6 +1,7 @@
 import { edit } from '../editor/edit.js';
 import { BOARD, keyOf, nodeKey } from '../model/draft.js';
-import { symbols, variantImpact } from '../model/symbols.js';
+import { symbols, variantImpact, terminals } from '../model/symbols.js';
+import { readActiveNc } from '../model/nc.js';
 import { drawBoard } from './board.js';
 
 const $ = id => document.getElementById(id);
@@ -72,6 +73,14 @@ function currentPage() {
   return draft.pages.find(page => page.id === pageId);
 }
 
+function ncKeySets() {
+  const declarations = checked?.nc?.declarations ?? (draft ? readActiveNc(draft) : []);
+  return {
+    nc: new Set(declarations.map(item => item.key)),
+    ncConflict: new Set(declarations.filter(item => item.conflict).map(item => item.key)),
+  };
+}
+
 function freshId() {
   return Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint32Array(2)),
     value => value.toString(36)).join('-');
@@ -123,6 +132,7 @@ function renderBoard() {
   const signal = checked?.signals.find(row => row.id === activeSignal);
   drawBoard(surface, currentPage(), {
     selected, pending: pending?.key, active: new Set(signal?.members.map(member => member.key)),
+    ...ncKeySets(),
     onNode: id => {
       selected = id;
       renderBoard();
@@ -202,6 +212,39 @@ function renderInspector() {
     variant.addEventListener('change', compare);
     compare();
     panel.append(impact, variant, switchButton, consent);
+
+    const ncByKey = new Map(readActiveNc(draft).map(record => [record.key, record]));
+    const ncConflicts = new Map((checked?.nc?.declarations ?? [])
+      .filter(record => record.conflict).map(record => [record.key, record]));
+    const ncBox = html('div');
+    ncBox.className = 'nc-toggle-grid';
+    ncBox.append(html('p', '有意留空 · 明确不用的脚只跟着所选实际引脚'));
+    for (const pin of terminals(node)) {
+      const key = keyOf(pageId, node.id, pin.id);
+      const declared = ncByKey.has(key);
+      const conflict = ncConflicts.has(key);
+      const row = html('div');
+      row.className = 'nc-pin-row' + (declared ? ' declared' : '') + (conflict ? ' conflict' : '');
+      const toggle = button(declared ? '取消留空 ' + pin.id : '声明不用 ' + pin.id, () => {
+        apply(declared
+          ? { type: 'unmark-nc', page: pageId, node: node.id, pin: pin.id }
+          : { type: 'mark-nc', page: pageId, node: node.id, pin: pin.id });
+      });
+      const state = html('span', conflict ? '已接线 · 与声明冲突' : declared ? '已声明留空' : '未声明');
+      state.className = 'nc-state';
+      row.append(toggle, state);
+      ncBox.append(row);
+    }
+    const history = (checked?.nc?.history ?? draft.ncHistory ?? [])
+      .filter(record => record.page === pageId && record.node === node.id);
+    for (const record of history) {
+      const where = record.fromVariant && record.toVariant
+        ? record.fromVariant + ' → ' + record.toVariant
+        : record.reason;
+      ncBox.append(html('p', '留空来历：旧引脚 ' + record.pin + '（' + where
+        + ' 时无明确对应，旧声明保留；未送给同名新脚）'));
+    }
+    panel.append(ncBox);
   }
   panel.append(button('删除图元及其连接', () => {
     selected = undefined;
@@ -254,6 +297,40 @@ function renderMembers() {
     titles.get(member.page) + ' / ' + member.label + ' / ' + member.pin, () => locate(member.key), true))));
 }
 
+function renderNcList() {
+  const list = $('nc-list');
+  if (!list || !draft) return;
+  const view = checked?.nc;
+  const declarations = view?.declarations ?? readActiveNc(draft);
+  const history = view?.history ?? draft.ncHistory ?? [];
+  const rows = declarations.map(record => {
+    const conflict = record.conflict === true;
+    const locateButton = button(
+      (conflict ? '⚠ 冲突 · ' : '● 留空 · ') + (record.label ?? record.node) + ' / ' + record.pin,
+      () => locate(record.key),
+      true,
+    );
+    locateButton.classList.toggle('nc-conflict-btn', conflict);
+    const row = item(locateButton);
+    const remove = button('取消声明', () => apply({
+      type: 'unmark-nc', page: record.page, node: record.node, pin: record.pin,
+    }));
+    remove.className = 'link';
+    row.append(document.createTextNode(' '), remove);
+    return row;
+  });
+  for (const record of history) {
+    const span = html('span', '来历 · ' + record.page + '/' + record.node + '/' + record.pin
+      + '（换版无对应，保留旧声明）');
+    span.className = 'nc-history';
+    rows.push(item(span));
+  }
+  if (!rows.length) {
+    rows.push(item(html('span', '尚未登记有意留空的引脚。在「图元检查」里对具体引脚声明。')));
+  }
+  list.replaceChildren(...rows);
+}
+
 function renderReview() {
   const signals = checked?.signals ?? [];
   const issues = checked?.issues ?? [];
@@ -264,6 +341,7 @@ function renderReview() {
     signal.label + ' · ' + signal.members.length + ' 端 · ' + signal.id]), activeSignal);
   activeSignal = $('signals').value;
   renderMembers();
+  renderNcList();
 }
 
 function render() {
@@ -285,6 +363,7 @@ async function review() {
     renderReview();
     const focusKey = document.activeElement?.dataset.key;
     renderBoard();
+    renderInspector();
     if (focusKey) {
       [...surface.querySelectorAll('.socket')].find(dot => dot.dataset.key === focusKey)?.focus();
     }
@@ -406,12 +485,19 @@ $('table-file').addEventListener('change', async event => {
     target.replaceChildren(html('p', '文件 R' + result.importedRevision + ' 对已保存 R'
       + result.currentRevision + (result.matches ? ' · 信号与问题相符' : ' · 有差异')));
     const groups = [
-      ['新增信号', result.added], ['移除信号', result.removed],
-      ['改名或成员说明变化', result.changed.map(change => change.after)],
-      ['新增问题', result.issuesAdded], ['解除问题', result.issuesRemoved],
+      ['新增信号', result.added, entry => entry.label + ' / ' + entry.id],
+      ['移除信号', result.removed, entry => entry.label + ' / ' + entry.id],
+      ['改名或成员说明变化', result.changed.map(change => change.after), entry => entry.label + ' / ' + entry.id],
+      ['新增问题', result.issuesAdded, entry => entry.message + ' / ' + entry.subject],
+      ['解除问题', result.issuesRemoved, entry => entry.message + ' / ' + entry.subject],
+      ['新增留空声明', result.ncAdded ?? [], entry => entry.key],
+      ['取消留空声明', result.ncRemoved ?? [], entry => entry.key],
+      ['留空声明按对应沿用', (result.ncMoved ?? []).map(change => change.after), entry => entry.key],
+      ['新增留空来历', result.ncHistoryAdded ?? [], entry => entry.key + '（' + entry.reason + '）'],
+      ['留空来历变化', result.ncHistoryRemoved ?? [], entry => entry.key + '（' + entry.reason + '）'],
     ];
-    const rows = groups.flatMap(([label, list]) => list.map(entry =>
-      item(label + ' · ' + (entry.id ? entry.label + ' / ' + entry.id : entry.message + ' / ' + entry.subject))));
+    const rows = groups.flatMap(([label, list, describe]) => list.map(entry =>
+      item(label + ' · ' + describe(entry))));
     if (rows.length) {
       const list = html('ul');
       list.append(...rows);

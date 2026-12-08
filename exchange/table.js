@@ -4,11 +4,18 @@ import { report } from '../review/report.js';
 const format = 'circuitfolio-connections/v1';
 
 export function makeTable(draft, revision) {
-  const { signals, issues } = report(draft);
+  const { signals, issues, nc } = report(draft);
   return {
     format, document: { id: draft.id, title: draft.title, revision },
     pages: draft.pages.map(({ id, title }) => ({ id, title })),
     signals, issues,
+    // 留空声明按 page/node/pin 三段身份导出；来历记录保留换版前的旧声明。
+    // 只导出仍能定位到当前端点的生效声明；失配的活动声明留在稿件里供校对追踪。
+    nc: (nc?.declarations ?? []).filter(record => record.exists !== false).map(record => ({
+      id: record.id, key: record.key, page: record.page, node: record.node, pin: record.pin,
+      ...(record.note ? { note: record.note } : {}),
+    })),
+    ncHistory: nc?.history ?? [],
   };
 }
 
@@ -58,6 +65,27 @@ export function readTable(table) {
       && Array.isArray(issue.members) && issue.members.length > 0
       && issue.members.every(key => assigned.has(key)), '问题记录引用了不存在的端点');
   }
+  expect(Array.isArray(table.nc ?? []), '留空声明列表无效');
+  const ncKeys = new Set();
+  const ncIds = new Set();
+  for (const record of table.nc ?? []) {
+    expect(record && text(record.id) && text(record.key) && pages.has(record.page)
+      && text(record.node) && text(record.pin)
+      && record.key === keyOf(record.page, record.node, record.pin)
+      && !ncKeys.has(record.key) && !ncIds.has(record.id), '留空声明定位无效或重复');
+    ncKeys.add(record.key);
+    ncIds.add(record.id);
+    expect(assigned.has(record.key), '留空声明引用了连接表中不存在的引脚：' + record.key);
+  }
+  expect(Array.isArray(table.ncHistory ?? []), '留空来历列表无效');
+  const historyIds = new Set();
+  for (const record of table.ncHistory ?? []) {
+    expect(record && text(record.id) && text(record.key) && pages.has(record.page)
+      && text(record.node) && text(record.pin)
+      && record.key === keyOf(record.page, record.node, record.pin)
+      && !historyIds.has(record.id + '|' + record.key), '留空来历记录定位无效或重复');
+    historyIds.add(record.id + '|' + record.key);
+  }
   return table;
 }
 
@@ -76,6 +104,10 @@ function issueSignature(issue) {
   return JSON.stringify([issue.code, issue.subject, issue.message, [...issue.members].sort()]);
 }
 
+function ncSignature(record) {
+  return JSON.stringify([record.id, record.key]);
+}
+
 export function compareTables(imported, current) {
   const previous = readTable(imported);
   expect(previous.document.id === current.document.id, '图稿编号与当前工作稿不同');
@@ -90,9 +122,27 @@ export function compareTables(imported, current) {
   const newIssues = new Set(current.issues.map(issueSignature));
   const issuesAdded = current.issues.filter(issue => !oldIssues.has(issueSignature(issue)));
   const issuesRemoved = previous.issues.filter(issue => !newIssues.has(issueSignature(issue)));
+
+  // 留空声明按稳定 id 对照：同 id 换了端点键表示经明确对应沿用（改名/映射），
+  // 新出现或消失的声明单独列出；来历记录的增删反映换版迁移结果。
+  const ncBefore = new Map((previous.nc ?? []).map(record => [record.id, record]));
+  const ncAfter = new Map((current.nc ?? []).map(record => [record.id, record]));
+  const ncAdded = [...ncAfter].filter(([id]) => !ncBefore.has(id)).map(([, record]) => record);
+  const ncRemoved = [...ncBefore].filter(([id]) => !ncAfter.has(id)).map(([, record]) => record);
+  const ncMoved = [...ncAfter]
+    .filter(([id, record]) => ncBefore.has(id) && ncBefore.get(id).key !== record.key)
+    .map(([id, afterRecord]) => ({ before: ncBefore.get(id), after: afterRecord }));
+  const oldHistory = new Set((previous.ncHistory ?? []).map(ncSignature));
+  const newHistory = new Set((current.ncHistory ?? []).map(ncSignature));
+  const ncHistoryAdded = (current.ncHistory ?? []).filter(record => !oldHistory.has(ncSignature(record)));
+  const ncHistoryRemoved = (previous.ncHistory ?? []).filter(record => !newHistory.has(ncSignature(record)));
+
+  const differences = [removed, added, changed, issuesAdded, issuesRemoved,
+    ncAdded, ncRemoved, ncMoved, ncHistoryAdded, ncHistoryRemoved];
   return {
     importedRevision: previous.document.revision, currentRevision: current.document.revision,
-    matches: [removed, added, changed, issuesAdded, issuesRemoved].every(list => list.length === 0),
+    matches: differences.every(list => list.length === 0),
     removed, added, changed, issuesAdded, issuesRemoved,
+    ncAdded, ncRemoved, ncMoved, ncHistoryAdded, ncHistoryRemoved,
   };
 }

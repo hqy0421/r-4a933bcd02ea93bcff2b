@@ -46,7 +46,20 @@ input[type=file] { max-width: 100%; width: 100%; }
 #board .socket { fill: #fff; stroke: var(--accent); stroke-width: 1.7; cursor: crosshair; }
 #board .socket.active { fill: #168476; stroke: #095346; }
 #board .socket.pending { fill: #ba5534; stroke: #813420; }
+#board .socket.nc { fill: #f4c95d; stroke: #8a5a00; }
+#board .socket.nc-conflict { fill: #e0523f; stroke: #7c1d12; }
+#board .nc-mark { stroke: #5b3a00; stroke-width: 2.1; stroke-linecap: round; pointer-events: none; }
+#board .nc-mark.conflict { stroke: #fff4ec; }
 #board [role=button] { cursor: pointer; }
+.nc-pin-row { display: flex; align-items: center; gap: .45rem; margin: .3rem 0; }
+.nc-pin-row button { min-height: auto; padding: .18rem .5rem; font-size: .82rem; }
+.nc-pin-row .nc-state { font-size: .78rem; color: var(--muted); }
+.nc-pin-row.declared .nc-state { color: #8a5a00; font-weight: 600; }
+.nc-pin-row.conflict .nc-state { color: var(--clay); font-weight: 700; }
+#nc-list { max-height: 220px; overflow: auto; }
+#nc-list .nc-history { color: var(--muted); font-size: .8rem; }
+#nc-list .nc-conflict-btn { background: #f7e2dc; }
+.nc-toggle-grid { display: grid; gap: .25rem; margin: .5rem 0; }
 .editor-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
 details { border-top: 1px solid var(--line); padding: .6rem 0 .15rem; }
 summary { cursor: pointer; margin-bottom: .55rem; }

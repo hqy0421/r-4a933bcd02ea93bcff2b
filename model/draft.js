@@ -1,4 +1,5 @@
 import { terminals, variant } from './symbols.js';
+import { validateNcDraft } from './nc.js';
 
 export const BOARD = { width: 820, height: 460 };
 const identifier = /^[A-Za-z0-9_-]{1,64}$/;
@@ -104,6 +105,7 @@ export function indexDraft(draft) {
     requireThat(sides[0] !== sides[1] && !aliasPairs.has(pair), '别名自连或重复：' + alias.id);
     aliasPairs.add(pair);
   }
+  validateNcDraft(draft);
   return { endpoints, nodes };
 }
 

@@ -17,6 +17,7 @@ const staticFiles = new Map([
   ['/model/draft.js', ['model/draft.js', 'text/javascript']],
   ['/model/lesson.js', ['model/lesson.js', 'text/javascript']],
   ['/model/symbols.js', ['model/symbols.js', 'text/javascript']],
+  ['/model/nc.js', ['model/nc.js', 'text/javascript']],
   ['/topology/compile.js', ['topology/compile.js', 'text/javascript']],
   ['/editor/edit.js', ['editor/edit.js', 'text/javascript']],
 ]);

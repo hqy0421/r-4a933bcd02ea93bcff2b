@@ -28,6 +28,16 @@ npm start
 
 导出格式 circuitfolio-connections/v1 中，端点由页、图元、引脚三段身份定位，信号 ID 是按字典序排序的第一个成员。一个两端或多端信号可同时有多个标签，标签顺序决定默认显示名。跨页口严格匹配原始文本，跨页等价、等宽位别名和线共同传递。不同宽度的位盒不产生别名边。
 
+### 有意留空声明（NC）
+
+课堂稿里常有一只脚被明确标注为不用。在「图元检查」的符号面板里对具体引脚点「声明不用」，或通过编辑动作 `mark-nc`（按 `{page,node,pin}` 或三段 `key` 定位）登记；`unmark-nc` 取消。声明存于稿件顶层 `nc` 数组，每条记录是 `{id,key,page,node,pin,note?}`，`key` 就是连接表使用的 `page/node/pin` 身份——声明只跟随这只已声明的实际引脚，不按引脚名或图元名猜测。
+
+- 被声明留空的符号引脚在无连接时不再报 `DANGLING_PIN`；其余悬空引脚仍按原规则检查。
+- 若该脚后来被导线接上（或经既有连接关系进入多端信号组），校对仍报 `NC_CONFLICT`（主题为该引脚键，成员含实际同组端点），棋盘上的 NC 叉号转为冲突样式。
+- 符号换版（`switch-variant`，即变体切换）时：动作携带明确对应 `mapping`（`{旧引脚id: 新引脚id}`，也接受 `[{from,to}]` 或 `pinMapping/renames/correspondence` 别名）且目标引脚存在，声明沿对应沿用并保留同一记录 id 与 `lineage`；新旧版本中同 id 的 `retained` 稳定引脚同样沿用。旧引脚没有明确对应、也不是 retained 时，旧声明原样转入顶层 `ncHistory` 留作来历（含 `reason/fromVariant/toVariant/originalKey`），迁移只认上述对应，绝不会因为新脚上恰好同名就把声明送给新脚。
+- 删除图元时，它身上的生效声明也转入 `ncHistory`（`reason: "node-removed"`）。
+- 连接表导出含 `nc`（当前可定位的生效声明）与 `ncHistory`（来历）；回读校验它们的三段定位。两表对照额外返回 `ncAdded/ncRemoved/ncMoved`（同 id 换键即明确沿用）、`ncHistoryAdded/ncHistoryRemoved`，并计入 `matches`。`POST /api/review` 的返回在 `signals/issues` 之外附带 `nc.declarations`（含 `exists/connected/conflict` 视图字段）与 `nc.history`。
+
 ## 课堂观察练习
 
 从原编辑器打开「课堂观察练习」。先选择已保存底稿里可以给值的来源与需观察的引脚，再填每一步的实际输入与预计观察。试走使用原连接校对结果，跨页口与等宽总线别名按原连接图传递。在图页上点端点可回查同组成员和本步来源。

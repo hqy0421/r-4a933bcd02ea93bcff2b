@@ -65,12 +65,23 @@ export function drawBoard(svg, page, options) {
     group.append(body, element('text', { x: 0, y, 'text-anchor': 'middle', 'font-size': 13 }, node.label));
     for (const pin of terminals(node)) {
       const key = keyOf(page.id, node.id, pin.id);
+      const isNc = options.nc?.has(key) ?? false;
+      const isNcConflict = options.ncConflict?.has(key) ?? false;
       const state = options.pending === key ? ' pending' : options.active.has(key) ? ' active' : '';
-      const dot = element('circle', { class: 'socket' + state, cx: pin.dx, cy: pin.dy, r: 5.4, 'data-key': key });
-      const label = node.label + ' · ' + pin.id;
+      const ncClass = isNcConflict ? ' nc-conflict' : isNc ? ' nc' : '';
+      const dot = element('circle', { class: 'socket' + state + ncClass, cx: pin.dx, cy: pin.dy, r: 5.4, 'data-key': key });
+      const label = node.label + ' · ' + pin.id + (isNc ? ' · 已声明有意留空' : '');
       dot.append(element('title', {}, label));
       button(dot, '端点 ' + label + ' ' + node.id, () => options.onTerminal(node.id, pin.id));
       group.append(dot);
+      if (isNc) {
+        // 标准 NC 叉号：不接管指针事件，点击仍落在端点圆点上完成连线/选择。
+        const markClass = 'nc-mark' + (isNcConflict ? ' conflict' : '');
+        group.append(
+          element('line', { class: markClass, x1: pin.dx - 4.2, y1: pin.dy - 4.2, x2: pin.dx + 4.2, y2: pin.dy + 4.2 }),
+          element('line', { class: markClass, x1: pin.dx + 4.2, y1: pin.dy - 4.2, x2: pin.dx - 4.2, y2: pin.dy + 4.2 }),
+        );
+      }
       if (node.kind === 'bus') {
         group.append(element('text', { x: 5, y: pin.dy + 3, 'font-size': 9 }, pin.id));
       }
